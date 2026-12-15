@@ -150,8 +150,8 @@ GUI files (`msi-controller/`), about 4,900 lines in total:
 | `TrayIcon` | `trayicon.*` | 135 | `QSystemTrayIcon`, menu, tooltip, `isUsable()` |
 | `DisplayRotation` | `displayrotation.*` | 276 | `kscreen-doctor` 180° flip, restore on exit |
 | `Autostart` (namespace) | `autostart.*` | 151 | XDG autostart opt-out file (KF6 `KDesktopFile`) |
-| `PowerStateWatcher` | `powerstatewatcher.*` | 158 | Follows UPower's `OnBattery` property (AC power / on battery) and whether UPower is reachable |
-| `PowerProfileWatcher` | `powerprofilewatcher.*` | 254 | Follows and sets `org.freedesktop.UPower.PowerProfiles`' `ActiveProfile` and whether the daemon is reachable; the `PowerProfile` enum and its mapping to shift modes |
+| `PowerStateWatcher` | `powerstatewatcher.*` | 161 | Follows UPower's `OnBattery` property (AC power / on battery) and whether UPower is reachable |
+| `PowerProfileWatcher` | `powerprofilewatcher.*` | 269 | Follows and sets `org.freedesktop.UPower.PowerProfiles`' `ActiveProfile` and whether the daemon is reachable; the `PowerProfile` enum and its mapping to shift modes |
 
 `msicontrollerbackend_interface.h` is **generated** at build time from the service's
 D-Bus XML (`qt_add_dbus_interface` in `msi-controller/CMakeLists.txt`); it isn't in the tree.
@@ -493,6 +493,9 @@ Comfort and at least one of Sport and Turbo are supported.
   to Eco on battery" (`PowerStateWatcher::isAvailable()`), the power profile daemon for the sync
   (`PowerProfileWatcher::isAvailable()`). Both watchers follow their service leaving and
   rejoining the bus (`availabilityChanged()`), and the saved setting is kept meanwhile.
+- Both watchers read their property with a plain `org.freedesktop.DBus.Properties.Get` call,
+  never `QDBusInterface::property()`: that one only knows the properties a service's
+  introspection data lists, and tuned-ppd (Fedora's power profile daemon) lists none.
 
 ### 6.6 Battery
 

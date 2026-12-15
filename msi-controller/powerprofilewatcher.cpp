@@ -3,9 +3,9 @@
 #include "powerprofilewatcher.h"
 
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QDBusReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QDebug>
@@ -22,6 +22,12 @@ const QString activeProfileProperty = QStringLiteral("ActiveProfile");
 const QString balancedName = QStringLiteral("balanced");
 const QString powersaveName = QStringLiteral("power-saver");
 const QString performanceName = QStringLiteral("performance");
+
+// For the log: the profile's name, or "none" without one.
+QString profileLogName(PowerProfile profile)
+{
+    return profile == PowerProfile::Invalid ? QStringLiteral("none") : powerProfileName(profile);
+}
 }
 
 PowerProfile parsePowerProfile(const QString &name)
@@ -101,7 +107,7 @@ PowerProfileWatcher::PowerProfileWatcher(QObject *parent)
             });
 
     m_activeProfile = queryActiveProfile(&m_available);
-    qInfo() << Q_FUNC_INFO << "Active power profile:" << powerProfileName(m_activeProfile);
+    qInfo() << Q_FUNC_INFO << "Active power profile:" << profileLogName(m_activeProfile);
 }
 
 PowerProfile PowerProfileWatcher::activeProfile() const
@@ -149,11 +155,20 @@ void PowerProfileWatcher::handlePropertiesChanged(const QString &changedInterfac
 
 PowerProfile PowerProfileWatcher::queryActiveProfile(bool *ok) const
 {
-    QDBusInterface daemon(serviceName, objectPath, interfaceName, QDBusConnection::systemBus());
-    const QVariant profile =
-        daemon.isValid() ? daemon.property(qPrintable(activeProfileProperty)) : QVariant();
-    *ok = profile.isValid();
-    return parsePowerProfile(profile.toString());
+    // A plain Properties.Get rather than QDBusInterface::property(), which
+    // only knows the properties the daemon's introspection data lists, and
+    // tuned-ppd's lists none.
+    QDBusMessage call = QDBusMessage::createMethodCall(serviceName, objectPath, propertiesInterface,
+                                                       QStringLiteral("Get"));
+    call << interfaceName << activeProfileProperty;
+    const QDBusReply<QDBusVariant> reply = QDBusConnection::systemBus().call(call);
+
+    *ok = reply.isValid();
+    if (!reply.isValid()) {
+        qInfo() << Q_FUNC_INFO << "Power profile daemon not available:" << reply.error().message();
+        return PowerProfile::Invalid;
+    }
+    return parsePowerProfile(reply.value().variant().toString());
 }
 
 void PowerProfileWatcher::updateActiveProfile(PowerProfile profile)
@@ -162,7 +177,7 @@ void PowerProfileWatcher::updateActiveProfile(PowerProfile profile)
         return;
     }
     m_activeProfile = profile;
-    qInfo() << Q_FUNC_INFO << "Active power profile:" << powerProfileName(profile);
+    qInfo() << Q_FUNC_INFO << "Active power profile:" << profileLogName(profile);
     emit activeProfileChanged(profile);
 }
 

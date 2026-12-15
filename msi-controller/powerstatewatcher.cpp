@@ -3,8 +3,11 @@
 #include "powerstatewatcher.h"
 
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QDBusReply>
 #include <QDBusServiceWatcher>
+#include <QDBusVariant>
+#include <QDebug>
 
 namespace {
 const QString upowerService = QStringLiteral("org.freedesktop.UPower");
@@ -91,19 +94,19 @@ void PowerStateWatcher::handlePropertiesChanged(const QString &interfaceName,
 
 bool PowerStateWatcher::queryOnBattery(bool *ok) const
 {
-    QDBusInterface upower(upowerService, upowerPath, upowerInterface, QDBusConnection::systemBus());
-    if (upower.isValid()) {
-        const QVariant onBatteryVariant = upower.property("OnBattery");
-        if (onBatteryVariant.isValid()) {
-            if (ok) {
-                *ok = true;
-            }
-            return onBatteryVariant.toBool();
-        }
-    }
+    // A plain Properties.Get rather than QDBusInterface::property(), which
+    // only knows the properties the service's introspection data lists.
+    QDBusMessage call = QDBusMessage::createMethodCall(upowerService, upowerPath, propertiesInterface,
+                                                       QStringLiteral("Get"));
+    call << upowerInterface << QStringLiteral("OnBattery");
+    const QDBusReply<QDBusVariant> reply = QDBusConnection::systemBus().call(call);
 
     if (ok) {
-        *ok = false;
+        *ok = reply.isValid();
     }
-    return false;
+    if (!reply.isValid()) {
+        qInfo() << Q_FUNC_INFO << "UPower not available:" << reply.error().message();
+        return false;
+    }
+    return reply.value().variant().toBool();
 }
