@@ -26,6 +26,7 @@ class HardwareMonitor;
 class KbdBacklightBrightnessClient;
 class KdePowerManagementWatcher;
 class KNotification;
+class PowerProfileWatcher;
 class PowerStateWatcher;
 class QCheckBox;
 class QComboBox;
@@ -129,6 +130,23 @@ private:
     // Forgets the mode to go back to - when the mode is chosen by hand, or
     // the option is turned off.
     void invalidateSavedShiftMode();
+
+    // The "Sync with power profile" option keeps the performance mode and
+    // the system power profile (PowerProfileWatcher) in step, both ways.
+    // The profile leads whenever syncing starts: at startup, on every
+    // backend (re)connection and when the option is turned on. After that,
+    // a profile change switches the mode, and the mode found after every
+    // backend command is passed on to the profile. It excludes the
+    // Eco-on-battery option, since the two would fight over the mode.
+    bool isPowerProfileSyncEnabled() const;
+    bool isPowerProfileSyncSupported() const;
+    void applyPowerProfileToShiftMode();
+    void applyShiftModeToPowerProfile();
+
+    // The mode the Performance profile stands for: Sport or Turbo, whichever
+    // the user last picked by hand with the sync on, otherwise Sport if
+    // supported, otherwise Turbo.
+    MsiControllerLib::MsiEcMode performanceShiftMode() const;
 
     // Left click on the tray icon: hide the window into the tray if the
     // user was just looking at it, otherwise bring it forward.
@@ -241,6 +259,7 @@ private:
     KbdBacklightBrightnessClient *kbdBacklightBrightness = nullptr;
     KdePowerManagementWatcher *kdePowerManagementWatcher = nullptr;
     PowerStateWatcher *powerWatcher = nullptr;
+    PowerProfileWatcher *powerProfileWatcher = nullptr;
 
     // Holds every topic box and owns their ordering.
     TopicBoxArea *topicBoxes = nullptr;
@@ -262,6 +281,16 @@ private:
     // The mode to go back to on AC power, as its sysfs name; empty when
     // there's none. Also kept in QSettings, so it survives a restart.
     QString savedShiftModeBeforeEco;
+
+    // Set while a mode change made to follow the power profile waits for
+    // the backend's answer. A profile change arriving meanwhile is applied
+    // once it's answered.
+    bool powerProfileSyncPending = false;
+
+    // The two options of the performance mode box, kept to enable each one
+    // only while the other is off. Null when the option isn't supported.
+    QCheckBox *ecoOnBatteryCheckBox = nullptr;
+    QCheckBox *powerProfileSyncCheckBox = nullptr;
 
     // The performance-mode notification currently on screen, if any. Null
     // once it's closed - KNotification deletes itself.

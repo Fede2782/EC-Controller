@@ -89,6 +89,7 @@ fewer features, never crashing — on other desktops.
 
  Other services the GUI talks to directly (never through our backend):
    UPower (system bus)              keyboard backlight brightness
+   UPower PowerProfiles (system)    power profile sync (power-profiles-daemon or tuned-ppd)
    org.kde.Solid.PowerManagement    battery-threshold change signals (KDE only)
    org.kde.kglobalaccel             global shortcuts (KDE only)
    kscreen-doctor (process)         display flip (KDE only)
@@ -128,12 +129,12 @@ org.fedelabs.EcController.{conf,policy,rules}, org.fedelabs.eccontroller.service
 org.fedelabs.EcController.desktop, autostart/org.fedelabs.EcController.desktop
 ```
 
-GUI files (`msi-controller/`), about 3,850 lines in total:
+GUI files (`msi-controller/`), about 4,850 lines in total:
 
 | Class / unit | Files | Lines (h+cpp) | Responsibility |
 |---|---|---|---|
 | `main()` | `main.cpp` | 112 | App metadata, `--minimized`, single-instance via `KDBusService`, creates `MainWindow` |
-| `MainWindow` | `mainwindow.{h,cpp,ui}` | 1,449 + 206 `.ui` | Builds every box, owns every helper, write-control registry, Edit mode, window sizing, tray/lifecycle, shortcuts, menus, status bar |
+| `MainWindow` | `mainwindow.{h,cpp,ui}` | 2,015 + 206 `.ui` | Builds every box, owns every helper, write-control registry, Edit mode, window sizing, tray/lifecycle, shortcuts, menus, status bar |
 | `BackendClient` | `backendclient.*` | 161 | Wraps the generated D-Bus proxy: connection state, async `setMode` / `setAttrValue`, `commandFinished(bool)` |
 | `FeatureGroupBox` | `featuregroupbox.*` | 70 | One titled box of "label: widget" rows, with a stable `boxId()`; `addRow()`, `setRowVisible()` |
 | `TopicBoxArea` | `topicboxarea.*` | 372 | The vertical stack of boxes and their order: saved order, Edit session (`beginEdit` / `commitEdit` / `cancelEdit` / `resetOrder`), move buttons |
@@ -150,6 +151,7 @@ GUI files (`msi-controller/`), about 3,850 lines in total:
 | `DisplayRotation` | `displayrotation.*` | 276 | `kscreen-doctor` 180° flip, restore on exit |
 | `Autostart` (namespace) | `autostart.*` | 151 | XDG autostart opt-out file (KF6 `KDesktopFile`) |
 | `PowerStateWatcher` | `powerstatewatcher.*` | 136 | Follows UPower's `OnBattery` property (AC power / on battery) |
+| `PowerProfileWatcher` | `powerprofilewatcher.*` | 231 | Follows and sets `org.freedesktop.UPower.PowerProfiles`' `ActiveProfile`; the `PowerProfile` enum and its mapping to shift modes |
 
 `msicontrollerbackend_interface.h` is **generated** at build time from the service's
 D-Bus XML (`qt_add_dbus_interface` in `msi-controller/CMakeLists.txt`); it isn't in the tree.
@@ -462,6 +464,32 @@ When Eco mode is supported by the driver, the Performance mode feature box offer
   (`OnBattery`) on the system D-Bus, which UPower also sends for a change across a suspend; nothing
   is polled.
 
+Below it, a "Sync with power profile" checkbox (persisted as `GUI/powerProfileSync`) keeps the
+performance mode and the system power profile in step, both ways. It is offered only when Eco,
+Comfort and at least one of Sport and Turbo are supported.
+
+- Profiles and modes are paired by `shiftModeForPowerProfile()` / `powerProfileForShiftMode()`
+  (`powerprofilewatcher.h`): Power Save ↔ Eco, Balanced ↔ Comfort, Performance ↔ Sport or Turbo.
+  Both Sport and Turbo map to Performance; Performance maps to `performanceShiftMode()`: the one of
+  the two last picked in the dropdown while the sync was on (`GUI/performanceProfileShiftMode`,
+  sysfs name), else Sport, else Turbo.
+- The profile leads whenever syncing starts: at startup, on every backend (re)connection (Reload
+  included) and when the option is turned on (`applyPowerProfileToShiftMode()`). After that, a
+  profile change switches the mode, and after every other backend command the mode read back is
+  passed on to the profile (`applyShiftModeToPowerProfile()`, from `onCommandFinished()`). A mode
+  changed outside the GUI (a hotkey) reaches the profile only with the next command: nothing is
+  polled.
+- One mode change for the profile is in flight at a time (`powerProfileSyncPending`); a profile
+  change arriving meanwhile is applied when it's answered. A failure gets a `warning`
+  notification instead of the dialog, since the window may be hidden.
+- The Launch1 shortcut goes through Eco → Comfort → `performanceShiftMode()` only, so each press
+  is a profile.
+- The power profile is followed through `org.freedesktop.UPower.PowerProfiles` only, never the
+  legacy `net.hadess.PowerProfiles` name. Without a running daemon the sync does nothing.
+- "Switch to Eco on battery" and the sync exclude each other: while one is checked the other is
+  disabled (`updateWriteControlsEnabled()`). If the settings have both on, the constructor turns
+  both off.
+
 ### 6.6 Battery
 
 Presets Max (100), Medium (80), Low (60), plus Custom… (`QInputDialog`, 60–100). Writes
@@ -584,6 +612,8 @@ exported), and the GUI's proxy from that XML. **Every public slot of the service
 | | `GUI/closeToTray` | bool (default true; whether closing the window hides into tray or exits) |
 | | `GUI/ecoOnBattery` | bool (automatically switch to Eco mode on battery) |
 | | `GUI/savedShiftModeBeforeEco` | QString (mode to restore when reattached to AC) |
+| | `GUI/powerProfileSync` | bool (keep performance mode and power profile in sync) |
+| | `GUI/performanceProfileShiftMode` | QString (`sport` or `turbo`: the mode the Performance profile stands for) |
 | `~/.config/autostart/org.fedelabs.EcController.desktop` | `Hidden=true` | user opted out of start at login |
 | kglobalaccel | component `ec-controller` | shortcut bindings |
 
@@ -989,6 +1019,9 @@ Manual checklist for GUI changes (run the relevant parts):
       the window; `--minimized` starts hidden.
 - [ ] Launch1 cycles the performance mode with a notification; RotateWindows flips and restores
       on quit (KDE).
+- [ ] Sync with power profile on: Plasma's profile switch changes the mode, the dropdown and
+      Launch1 change the profile; Turbo picked by hand is what Performance selects afterwards;
+      the Eco-on-battery checkbox is disabled until the sync is turned off.
 - [ ] Start at login toggles `~/.config/autostart/…`.
 
 When reporting work, separate what was **compiled and run**, what was **checked by tooling**

@@ -625,6 +625,11 @@ Usa Ricarica (F5) per provare nuovamente appena il servizio è in esecuzione.</t
         <translation>Impossibile cambiare automaticamente la modalità prestazioni.</translation>
     </message>
     <message>
+        <location filename="../mainwindow.cpp" line="444"/>
+        <source>Couldn&apos;t follow the power profile.</source>
+        <translation>Impossibile seguire il profilo energetico.</translation>
+    </message>
+    <message>
         <location filename="../mainwindow.cpp" line="547"/>
         <source>%1 (on battery)</source>
         <translation>%1 (a batteria)</translation>
@@ -643,6 +648,16 @@ Usa Ricarica (F5) per provare nuovamente appena il servizio è in esecuzione.</t
         <location filename="../mainwindow.cpp" line="1128"/>
         <source>Automatically switch to Eco performance mode when device is unplugged from charge, and restore the previous mode when reattached.</source>
         <translation>Passa automaticamente alla modalità prestazioni Eco quando il dispositivo è scollegato dall'alimentazione e ripristina la modalità precedente al ricollegamento.</translation>
+    </message>
+    <message>
+        <location filename="../mainwindow.cpp" line="1366"/>
+        <source>Keep the performance mode and the system power profile in sync: Power Save is Eco, Balanced is Comfort, and Performance is Sport or Turbo, whichever was last chosen here.</source>
+        <translation>Mantiene sincronizzati la modalità prestazioni e il profilo energetico del sistema: Risparmio energetico è Eco, Bilanciato è Comfort e Prestazioni è Sport o Turbo, l&apos;ultima scelta qui.</translation>
+    </message>
+    <message>
+        <location filename="../mainwindow.cpp" line="1378"/>
+        <source>Sync with power profile</source>
+        <translation>Sincronizza con il profilo energetico</translation>
     </message>
 </context>
 <context>

@@ -624,6 +624,11 @@ Use Reload (F5) to try again once the service is running.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../mainwindow.cpp" line="444"/>
+        <source>Couldn&apos;t follow the power profile.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../mainwindow.cpp" line="547"/>
         <source>%1 (on battery)</source>
         <translation type="unfinished"></translation>
@@ -641,6 +646,16 @@ Use Reload (F5) to try again once the service is running.</source>
     <message>
         <location filename="../mainwindow.cpp" line="1128"/>
         <source>Automatically switch to Eco performance mode when device is unplugged from charge, and restore the previous mode when reattached.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../mainwindow.cpp" line="1366"/>
+        <source>Keep the performance mode and the system power profile in sync: Power Save is Eco, Balanced is Comfort, and Performance is Sport or Turbo, whichever was last chosen here.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../mainwindow.cpp" line="1378"/>
+        <source>Sync with power profile</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

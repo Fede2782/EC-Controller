@@ -9,6 +9,7 @@
 #include "autostart.h"
 #include "fancurvedialog.h"
 #include "aboutdialog.h"
+#include "powerprofilewatcher.h"
 #include "powerstatewatcher.h"
 #include "backendclient.h"
 #include "hardwaremonitor.h"
@@ -97,6 +98,13 @@ const QString ecoOnBatterySettingsKey = QStringLiteral("GUI/ecoOnBattery");
 // Persisted mode to restore when reconnecting to AC power.
 const QString savedShiftModeBeforeEcoSettingsKey = QStringLiteral("GUI/savedShiftModeBeforeEco");
 
+// Settings key for keeping the performance mode and the system power profile in sync.
+const QString powerProfileSyncSettingsKey = QStringLiteral("GUI/powerProfileSync");
+
+// The mode the Performance power profile stands for (Sport or Turbo), as its sysfs name.
+const QString performanceProfileShiftModeSettingsKey =
+    QStringLiteral("GUI/performanceProfileShiftMode");
+
 // How recently the window may have lost focus for a tray click to count as
 // "the user was just looking at it". Generous on purpose - a slow click is
 // still well under a second, while deliberately switching away and then
@@ -113,11 +121,24 @@ MainWindow::MainWindow(QWidget *parent)
     , kbdBacklightBrightness(new KbdBacklightBrightnessClient(this))
     , kdePowerManagementWatcher(new KdePowerManagementWatcher(this))
     , powerWatcher(new PowerStateWatcher(this))
+    , powerProfileWatcher(new PowerProfileWatcher(this))
     , trayIcon(new TrayIcon(this))
 {
     ui->setupUi(this);
+
+    // The two options exclude each other. Settings that have both on
+    // anyway don't say which one is meant, so neither is kept.
+    if (isEcoOnBatteryEnabled() && isPowerProfileSyncEnabled()) {
+        qWarning() << Q_FUNC_INFO
+                   << "Eco on battery and power profile sync were both on, turning both off";
+        QSettings().setValue(ecoOnBatterySettingsKey, false);
+        QSettings().setValue(powerProfileSyncSettingsKey, false);
+    }
+
     savedShiftModeBeforeEco = QSettings().value(savedShiftModeBeforeEcoSettingsKey).toString();
     connect(powerWatcher, &PowerStateWatcher::powerStateChanged, this, &MainWindow::handlePowerStateChanged);
+    connect(powerProfileWatcher, &PowerProfileWatcher::activeProfileChanged,
+            this, &MainWindow::applyPowerProfileToShiftMode);
     setupStatusBar();
     setupTray();
 
@@ -222,6 +243,8 @@ void MainWindow::clearGui()
     disconnect(kdePowerManagementWatcher, nullptr, this, nullptr);
 
     shiftModeCyclePending = false;
+    ecoOnBatteryCheckBox = nullptr;
+    powerProfileSyncCheckBox = nullptr;
     if (shiftModeNotification) {
         shiftModeNotification->close();
     }
@@ -371,6 +394,7 @@ void MainWindow::onBackendConnectionStateChanged(bool connected)
         // while it was away.
         resyncAllControls();
         applyPowerStatePolicy(/*isInitialSync=*/true);
+        applyPowerProfileToShiftMode();
     }
 }
 
@@ -407,7 +431,23 @@ void MainWindow::onCommandFinished(bool success)
         }
     }
 
-    if (!success && !wasAutoShift) {
+    // A change made to follow the power profile is followed by any newer
+    // profile that arrived meanwhile. After any other command, the mode
+    // goes the other way, to the power profile.
+    const bool wasPowerProfileSync = powerProfileSyncPending;
+    if (powerProfileSyncPending) {
+        powerProfileSyncPending = false;
+        if (success) {
+            applyPowerProfileToShiftMode();
+        } else {
+            KNotification::event(warningEventId, tr("Performance mode"),
+                                 tr("Couldn't follow the power profile."), notificationIconName);
+        }
+    } else {
+        applyShiftModeToPowerProfile();
+    }
+
+    if (!success && !wasAutoShift && !wasPowerProfileSync) {
         QMessageBox::warning(this, tr("Couldn't apply change"),
             tr("The change couldn't be applied. Check that the msi-ec driver is loaded and up to date, "
                "and check the service logs for details."));
@@ -529,8 +569,14 @@ void MainWindow::cycleShiftMode()
         return;
     }
 
+    // With the power profile sync on, the shortcut goes through the modes
+    // of the three profiles, in the profiles' order.
+    const QList<MsiEcMode> modes = (isPowerProfileSyncEnabled() && isPowerProfileSyncSupported())
+        ? QList<MsiEcMode>{ MsiEcMode::EcoShift, MsiEcMode::ComfortShift, performanceShiftMode() }
+        : shiftModes();
+
     QList<MsiEcMode> supported;
-    for (MsiEcMode mode : shiftModes()) {
+    for (MsiEcMode mode : modes) {
         if (isModeSupported(mode)) {
             supported.append(mode);
         }
@@ -600,6 +646,82 @@ void MainWindow::invalidateSavedShiftMode()
     if (!savedShiftModeBeforeEco.isEmpty()) {
         savedShiftModeBeforeEco.clear();
         QSettings().remove(savedShiftModeBeforeEcoSettingsKey);
+    }
+}
+
+bool MainWindow::isPowerProfileSyncEnabled() const
+{
+    return QSettings().value(powerProfileSyncSettingsKey, false).toBool();
+}
+
+bool MainWindow::isPowerProfileSyncSupported() const
+{
+    return isModeSupported(MsiEcMode::EcoShift) && isModeSupported(MsiEcMode::ComfortShift)
+        && (isModeSupported(MsiEcMode::SportShift) || isModeSupported(MsiEcMode::TurboShift));
+}
+
+MsiEcMode MainWindow::performanceShiftMode() const
+{
+    const MsiEcMode pickedMode =
+        parseModeName(QSettings().value(performanceProfileShiftModeSettingsKey).toString());
+    if ((pickedMode == MsiEcMode::SportShift || pickedMode == MsiEcMode::TurboShift)
+        && isModeSupported(pickedMode)) {
+        return pickedMode;
+    }
+    if (isModeSupported(MsiEcMode::SportShift)) {
+        return MsiEcMode::SportShift;
+    }
+    if (isModeSupported(MsiEcMode::TurboShift)) {
+        return MsiEcMode::TurboShift;
+    }
+    return MsiEcMode::InvalidMode;
+}
+
+void MainWindow::applyPowerProfileToShiftMode()
+{
+    if (!isPowerProfileSyncEnabled() || !isPowerProfileSyncSupported()) {
+        return;
+    }
+
+    // One change at a time: the one waiting for its answer applies the
+    // latest profile once it's answered (onCommandFinished()).
+    if (!backend->isConnected() || powerProfileSyncPending) {
+        return;
+    }
+
+    const MsiEcMode targetMode =
+        shiftModeForPowerProfile(powerProfileWatcher->activeProfile(), performanceShiftMode());
+    if (targetMode == MsiEcMode::InvalidMode) {
+        return;
+    }
+
+    QString currentModeName;
+    if (!getAttrValue(MsiEcAttribute::ShiftMode, &currentModeName)
+        || parseModeName(currentModeName) == targetMode) {
+        return;
+    }
+
+    powerProfileSyncPending = true;
+    backend->setMode(getModeKey(targetMode));
+}
+
+void MainWindow::applyShiftModeToPowerProfile()
+{
+    // Without a running power profile daemon there's nothing to switch.
+    if (!isPowerProfileSyncEnabled() || !isPowerProfileSyncSupported()
+        || powerProfileWatcher->activeProfile() == PowerProfile::Invalid) {
+        return;
+    }
+
+    QString currentModeName;
+    if (!getAttrValue(MsiEcAttribute::ShiftMode, &currentModeName)) {
+        return;
+    }
+
+    const PowerProfile targetProfile = powerProfileForShiftMode(parseModeName(currentModeName));
+    if (targetProfile != PowerProfile::Invalid
+        && targetProfile != powerProfileWatcher->activeProfile()) {
+        powerProfileWatcher->setActiveProfile(targetProfile);
     }
 }
 
@@ -739,6 +861,13 @@ void MainWindow::updateWriteControlsEnabled()
     const bool usable = backend->isConnected() && !topicBoxes->isEditing();
     for (QWidget *widget : std::as_const(writeControls)) {
         widget->setEnabled(usable);
+    }
+
+    // The two performance mode options would fight over the mode, so while
+    // one is on, the other can't be turned on.
+    if (ecoOnBatteryCheckBox && powerProfileSyncCheckBox) {
+        ecoOnBatteryCheckBox->setEnabled(usable && !powerProfileSyncCheckBox->isChecked());
+        powerProfileSyncCheckBox->setEnabled(usable && !ecoOnBatteryCheckBox->isChecked());
     }
 }
 
@@ -1181,21 +1310,36 @@ void MainWindow::setupShiftMode()
     // go back to.
     connect(combo, &QComboBox::activated, this, &MainWindow::invalidateSavedShiftMode);
 
+    // With the power profile sync on, Sport or Turbo picked by hand becomes
+    // the mode the Performance profile stands for.
+    connect(combo, &QComboBox::activated, this, [this, combo](int index) {
+        if (!isPowerProfileSyncEnabled()) {
+            return;
+        }
+        const QString modeKey = combo->itemData(index).toString();
+        for (MsiEcMode mode : { MsiEcMode::SportShift, MsiEcMode::TurboShift }) {
+            if (modeKey == getModeKey(mode)) {
+                QSettings().setValue(performanceProfileShiftModeSettingsKey, getModeName(mode));
+            }
+        }
+    });
+
     // The automatic switch option is only shown if Eco mode is supported.
     if (!isModeSupported(MsiEcMode::EcoShift)) {
         return;
     }
 
-    auto *ecoCheckBox = new QCheckBox(this);
-    ecoCheckBox->setChecked(isEcoOnBatteryEnabled());
-    ecoCheckBox->setToolTip(
+    ecoOnBatteryCheckBox = new QCheckBox(this);
+    ecoOnBatteryCheckBox->setChecked(isEcoOnBatteryEnabled());
+    ecoOnBatteryCheckBox->setToolTip(
         tr("Automatically switch to Eco performance mode when device is unplugged from charge, "
            "and restore the previous mode when reattached."));
 
     // clicked() only fires on direct user interaction, so the setChecked()
     // of the resync below never runs this.
-    connect(ecoCheckBox, &QCheckBox::clicked, this, [this](bool checked) {
+    connect(ecoOnBatteryCheckBox, &QCheckBox::clicked, this, [this](bool checked) {
         QSettings().setValue(ecoOnBatterySettingsKey, checked);
+        updateWriteControlsEnabled();
         if (!checked) {
             invalidateSavedShiftMode();
         } else {
@@ -1205,10 +1349,36 @@ void MainWindow::setupShiftMode()
 
     // The option is a second row in the box setupModeDropdown() built.
     auto *box = topicBoxes->findChild<FeatureGroupBox *>(boxId);
-    box->addRow(tr("Switch to Eco on battery"), ecoCheckBox);
+    box->addRow(tr("Switch to Eco on battery"), ecoOnBatteryCheckBox);
 
-    registerWriteControl(ecoCheckBox, [this, ecoCheckBox]() {
-        ecoCheckBox->setChecked(isEcoOnBatteryEnabled());
+    registerWriteControl(ecoOnBatteryCheckBox, [this]() {
+        ecoOnBatteryCheckBox->setChecked(isEcoOnBatteryEnabled());
+    });
+
+    // The power profile sync needs a mode for each of the three profiles.
+    if (!isPowerProfileSyncSupported()) {
+        return;
+    }
+
+    powerProfileSyncCheckBox = new QCheckBox(this);
+    powerProfileSyncCheckBox->setChecked(isPowerProfileSyncEnabled());
+    powerProfileSyncCheckBox->setToolTip(
+        tr("Keep the performance mode and the system power profile in sync: Power Save is Eco, "
+           "Balanced is Comfort, and Performance is Sport or Turbo, "
+           "whichever was last chosen here."));
+
+    connect(powerProfileSyncCheckBox, &QCheckBox::clicked, this, [this](bool checked) {
+        QSettings().setValue(powerProfileSyncSettingsKey, checked);
+        updateWriteControlsEnabled();
+        if (checked) {
+            applyPowerProfileToShiftMode();
+        }
+    });
+
+    box->addRow(tr("Sync with power profile"), powerProfileSyncCheckBox);
+
+    registerWriteControl(powerProfileSyncCheckBox, [this]() {
+        powerProfileSyncCheckBox->setChecked(isPowerProfileSyncEnabled());
     });
 }
 
