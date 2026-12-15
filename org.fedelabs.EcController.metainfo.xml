@@ -58,6 +58,14 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.2.0" date="2026-12-15">
+      <description>
+        <p>Sync with UPower Power Profiles</p>
+        <ul>
+           <li>Enabling this option will now sync your desktop power profiles with the EC Performance Mode</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-11-07">
       <description>
         <p>Stability improvements and fixes</p>
