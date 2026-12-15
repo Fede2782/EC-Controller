@@ -49,8 +49,9 @@ EC Controller queries sysfs dynamically and displays only the features supported
   - Preset modes: *Auto*, *Silent*, *Basic*, and *Advanced*.
   - Selecting *Advanced* opens the fan curve editor featuring a curve chart, synchronized temperature/speed thresholds, and safety constraint validation (strictly increasing temperatures, monotonic fan speeds, and an 85%+ emergency top-speed floor).
 - **Performance Modes (Shift Modes):**
-  - Switch between *Comfort*, *Turbo*, *Eco*, and *Sport* profiles.
+  - Switch between *Comfort*, *Turbo*, *Eco*, and *Sport* profiles. Additionally, one of the following options can be enabled to automatically manage the Performance Mode.
   - **Automatic Eco Mode on Battery:** Automatically switch to *Eco* mode when disconnected from AC power, restoring your previous performance profile upon reconnection. Manual profile adjustments made while on battery are preserved. Desktop notifications announce transitions across all supported desktop environments.
+  - **Sync with Power Profiles:** Automatically switch to the corresponding Shift Mode after setting a power profile from the desktop environment and set the desktop environment's power profile when cycling performance mode via the keyboard shortcuts or setting it via the app.
 - **Battery Health Management:**
   - Charge thresholds: *100% (Full Charge)*, *80% (Balanced)*, *60% (Maximum Lifespan)*, or custom thresholds.
   - Automatically manages the hardware charge start threshold delta (10%) to minimize battery wear.
