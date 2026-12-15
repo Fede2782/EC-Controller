@@ -129,12 +129,12 @@ org.fedelabs.EcController.{conf,policy,rules}, org.fedelabs.eccontroller.service
 org.fedelabs.EcController.desktop, autostart/org.fedelabs.EcController.desktop
 ```
 
-GUI files (`msi-controller/`), about 4,850 lines in total:
+GUI files (`msi-controller/`), about 4,900 lines in total:
 
 | Class / unit | Files | Lines (h+cpp) | Responsibility |
 |---|---|---|---|
 | `main()` | `main.cpp` | 112 | App metadata, `--minimized`, single-instance via `KDBusService`, creates `MainWindow` |
-| `MainWindow` | `mainwindow.{h,cpp,ui}` | 2,015 + 206 `.ui` | Builds every box, owns every helper, write-control registry, Edit mode, window sizing, tray/lifecycle, shortcuts, menus, status bar |
+| `MainWindow` | `mainwindow.{h,cpp,ui}` | 2,027 + 206 `.ui` | Builds every box, owns every helper, write-control registry, Edit mode, window sizing, tray/lifecycle, shortcuts, menus, status bar |
 | `BackendClient` | `backendclient.*` | 161 | Wraps the generated D-Bus proxy: connection state, async `setMode` / `setAttrValue`, `commandFinished(bool)` |
 | `FeatureGroupBox` | `featuregroupbox.*` | 70 | One titled box of "label: widget" rows, with a stable `boxId()`; `addRow()`, `setRowVisible()` |
 | `TopicBoxArea` | `topicboxarea.*` | 372 | The vertical stack of boxes and their order: saved order, Edit session (`beginEdit` / `commitEdit` / `cancelEdit` / `resetOrder`), move buttons |
@@ -150,8 +150,8 @@ GUI files (`msi-controller/`), about 4,850 lines in total:
 | `TrayIcon` | `trayicon.*` | 135 | `QSystemTrayIcon`, menu, tooltip, `isUsable()` |
 | `DisplayRotation` | `displayrotation.*` | 276 | `kscreen-doctor` 180° flip, restore on exit |
 | `Autostart` (namespace) | `autostart.*` | 151 | XDG autostart opt-out file (KF6 `KDesktopFile`) |
-| `PowerStateWatcher` | `powerstatewatcher.*` | 136 | Follows UPower's `OnBattery` property (AC power / on battery) |
-| `PowerProfileWatcher` | `powerprofilewatcher.*` | 231 | Follows and sets `org.freedesktop.UPower.PowerProfiles`' `ActiveProfile`; the `PowerProfile` enum and its mapping to shift modes |
+| `PowerStateWatcher` | `powerstatewatcher.*` | 158 | Follows UPower's `OnBattery` property (AC power / on battery) and whether UPower is reachable |
+| `PowerProfileWatcher` | `powerprofilewatcher.*` | 254 | Follows and sets `org.freedesktop.UPower.PowerProfiles`' `ActiveProfile` and whether the daemon is reachable; the `PowerProfile` enum and its mapping to shift modes |
 
 `msicontrollerbackend_interface.h` is **generated** at build time from the service's
 D-Bus XML (`qt_add_dbus_interface` in `msi-controller/CMakeLists.txt`); it isn't in the tree.
@@ -489,6 +489,10 @@ Comfort and at least one of Sport and Turbo are supported.
 - "Switch to Eco on battery" and the sync exclude each other: while one is checked the other is
   disabled (`updateWriteControlsEnabled()`). If the settings have both on, the constructor turns
   both off.
+- Each option is also disabled while the service it follows can't be reached: UPower for "Switch
+  to Eco on battery" (`PowerStateWatcher::isAvailable()`), the power profile daemon for the sync
+  (`PowerProfileWatcher::isAvailable()`). Both watchers follow their service leaving and
+  rejoining the bus (`availabilityChanged()`), and the saved setting is kept meanwhile.
 
 ### 6.6 Battery
 

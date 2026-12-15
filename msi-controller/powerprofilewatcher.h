@@ -49,12 +49,17 @@ public:
 
     PowerProfile activeProfile() const;
 
+    // True while the daemon answers: false when it isn't running, and
+    // again once it leaves the bus.
+    bool isAvailable() const;
+
     // Asks the daemon to switch. activeProfile() changes only once the
     // daemon announces the switch, like any change made elsewhere.
     void setActiveProfile(PowerProfile profile);
 
 signals:
     void activeProfileChanged(PowerProfile profile);
+    void availabilityChanged(bool available);
 
 private slots:
     void handlePropertiesChanged(const QString &interfaceName,
@@ -62,10 +67,12 @@ private slots:
                                  const QStringList &invalidatedProperties);
 
 private:
-    PowerProfile queryActiveProfile() const;
+    PowerProfile queryActiveProfile(bool *ok) const;
     void updateActiveProfile(PowerProfile profile);
+    void updateAvailable(bool available);
 
     PowerProfile m_activeProfile = PowerProfile::Invalid;
+    bool m_available = false;
 };
 
 #endif // POWERPROFILEWATCHER_H

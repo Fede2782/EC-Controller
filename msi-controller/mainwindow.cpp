@@ -139,6 +139,12 @@ MainWindow::MainWindow(QWidget *parent)
     connect(powerWatcher, &PowerStateWatcher::powerStateChanged, this, &MainWindow::handlePowerStateChanged);
     connect(powerProfileWatcher, &PowerProfileWatcher::activeProfileChanged,
             this, &MainWindow::applyPowerProfileToShiftMode);
+
+    // Each option is usable only while the service it follows is there.
+    connect(powerWatcher, &PowerStateWatcher::availabilityChanged,
+            this, &MainWindow::updateWriteControlsEnabled);
+    connect(powerProfileWatcher, &PowerProfileWatcher::availabilityChanged,
+            this, &MainWindow::updateWriteControlsEnabled);
     setupStatusBar();
     setupTray();
 
@@ -744,7 +750,7 @@ void MainWindow::applyPowerStatePolicy(bool isInitialSync)
         return;
     }
 
-    if (!powerWatcher->hasInitialState()) {
+    if (!powerWatcher->isAvailable()) {
         return;
     }
 
@@ -863,11 +869,17 @@ void MainWindow::updateWriteControlsEnabled()
         widget->setEnabled(usable);
     }
 
-    // The two performance mode options would fight over the mode, so while
-    // one is on, the other can't be turned on.
-    if (ecoOnBatteryCheckBox && powerProfileSyncCheckBox) {
-        ecoOnBatteryCheckBox->setEnabled(usable && !powerProfileSyncCheckBox->isChecked());
-        powerProfileSyncCheckBox->setEnabled(usable && !ecoOnBatteryCheckBox->isChecked());
+    // The two performance mode options are usable only while the service
+    // each one follows can be reached: UPower for the power state, the power
+    // profile daemon for the profile. They would also fight over the mode,
+    // so while one is on, the other can't be turned on.
+    const bool powerProfileSyncOn = powerProfileSyncCheckBox && powerProfileSyncCheckBox->isChecked();
+    if (ecoOnBatteryCheckBox) {
+        ecoOnBatteryCheckBox->setEnabled(usable && powerWatcher->isAvailable() && !powerProfileSyncOn);
+    }
+    if (powerProfileSyncCheckBox) {
+        powerProfileSyncCheckBox->setEnabled(usable && powerProfileWatcher->isAvailable()
+                                             && !ecoOnBatteryCheckBox->isChecked());
     }
 }
 

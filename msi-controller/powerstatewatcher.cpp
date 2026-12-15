@@ -4,6 +4,7 @@
 
 #include <QDBusConnection>
 #include <QDBusInterface>
+#include <QDBusServiceWatcher>
 
 namespace {
 const QString upowerService = QStringLiteral("org.freedesktop.UPower");
@@ -23,12 +24,26 @@ PowerStateWatcher::PowerStateWatcher(QObject *parent)
         this,
         SLOT(handlePropertiesChanged(QString, QVariantMap, QStringList)));
 
+    // UPower is asked again whenever it gets a new owner. When it goes away
+    // there's nothing to ask: asking would only get it activated again.
+    auto *serviceWatcher = new QDBusServiceWatcher(upowerService, QDBusConnection::systemBus(),
+                                                   QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(serviceWatcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &newOwner) {
+                if (!newOwner.isEmpty()) {
+                    checkPowerState();
+                } else if (m_available) {
+                    m_available = false;
+                    emit availabilityChanged(false);
+                }
+            });
+
     // Read initial state
     bool ok = false;
     const bool onBattery = queryOnBattery(&ok);
     if (ok) {
         m_onBattery = onBattery;
-        m_hasInitialState = true;
+        m_available = true;
     }
 }
 
@@ -37,9 +52,9 @@ bool PowerStateWatcher::isOnBattery() const
     return m_onBattery;
 }
 
-bool PowerStateWatcher::hasInitialState() const
+bool PowerStateWatcher::isAvailable() const
 {
-    return m_hasInitialState;
+    return m_available;
 }
 
 void PowerStateWatcher::checkPowerState()
@@ -50,9 +65,10 @@ void PowerStateWatcher::checkPowerState()
         return;
     }
 
-    if (!m_hasInitialState) {
-        m_hasInitialState = true;
+    if (!m_available) {
+        m_available = true;
         m_onBattery = onBattery;
+        emit availabilityChanged(true);
         emit powerStateChanged(m_onBattery);
         return;
     }

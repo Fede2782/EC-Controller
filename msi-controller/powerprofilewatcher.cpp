@@ -94,17 +94,24 @@ PowerProfileWatcher::PowerProfileWatcher(QObject *parent)
                                                    QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(serviceWatcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
             [this](const QString &, const QString &, const QString &newOwner) {
+                bool ok = false;
                 updateActiveProfile(newOwner.isEmpty() ? PowerProfile::Invalid
-                                                       : queryActiveProfile());
+                                                       : queryActiveProfile(&ok));
+                updateAvailable(ok);
             });
 
-    m_activeProfile = queryActiveProfile();
+    m_activeProfile = queryActiveProfile(&m_available);
     qInfo() << Q_FUNC_INFO << "Active power profile:" << powerProfileName(m_activeProfile);
 }
 
 PowerProfile PowerProfileWatcher::activeProfile() const
 {
     return m_activeProfile;
+}
+
+bool PowerProfileWatcher::isAvailable() const
+{
+    return m_available;
 }
 
 void PowerProfileWatcher::setActiveProfile(PowerProfile profile)
@@ -140,13 +147,13 @@ void PowerProfileWatcher::handlePropertiesChanged(const QString &changedInterfac
     }
 }
 
-PowerProfile PowerProfileWatcher::queryActiveProfile() const
+PowerProfile PowerProfileWatcher::queryActiveProfile(bool *ok) const
 {
     QDBusInterface daemon(serviceName, objectPath, interfaceName, QDBusConnection::systemBus());
-    if (!daemon.isValid()) {
-        return PowerProfile::Invalid;
-    }
-    return parsePowerProfile(daemon.property(qPrintable(activeProfileProperty)).toString());
+    const QVariant profile =
+        daemon.isValid() ? daemon.property(qPrintable(activeProfileProperty)) : QVariant();
+    *ok = profile.isValid();
+    return parsePowerProfile(profile.toString());
 }
 
 void PowerProfileWatcher::updateActiveProfile(PowerProfile profile)
@@ -157,4 +164,13 @@ void PowerProfileWatcher::updateActiveProfile(PowerProfile profile)
     m_activeProfile = profile;
     qInfo() << Q_FUNC_INFO << "Active power profile:" << powerProfileName(profile);
     emit activeProfileChanged(profile);
+}
+
+void PowerProfileWatcher::updateAvailable(bool available)
+{
+    if (available == m_available) {
+        return;
+    }
+    m_available = available;
+    emit availabilityChanged(available);
 }
